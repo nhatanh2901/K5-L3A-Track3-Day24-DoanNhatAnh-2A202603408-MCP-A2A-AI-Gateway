@@ -13,7 +13,8 @@ from .trace import TraceWriter
 _DATE_FORMATS = ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d")
 _PAYMENT_WORDS = re.compile(r"\b(charge|charged|payment|paid|pay|billing|bill|money|refund)\b")
 _SHIPMENT_WORDS = re.compile(
-    r"\b(deliver|delivery|delivered|late|delay|delayed|shipping|shipment|arriv|arrived)\b"
+    r"\b(deliver|delivery|delivered|late|delay|delayed|shipping|shipment|arriv|arrived|"
+    r"package|promised|receive|received|never)\b"
 )
 _REFUND_WORDS = re.compile(r"\b(refund|reimburse|reimbursed|reimbursement)\b")
 
@@ -78,9 +79,9 @@ def _policy_value(policy: dict[str, Any], issue: str) -> Any:
         "duplicate_charge": ("duplicate_capture", "duplicate_charge"),
         "payment_mismatch": ("payment_mismatch", "overcharge"),
         "valid_split_payment": ("valid_split_payment", "split_payment"),
-        "late_delivery_seller": ("late_delivery_seller", "seller_late_handover"),
-        "late_delivery_logistics": ("late_delivery_logistics", "logistics_delay"),
-        "refund_pending": ("refund_pending", "pending_refund"),
+        "late_delivery_seller": ("compensation", "late_delivery_seller", "seller_late_handover"),
+        "late_delivery_logistics": ("compensation", "late_delivery_logistics", "logistics_delay"),
+        "refund_pending": ("pending_within_sla", "refund_pending", "pending_refund"),
         "refund_failed": ("refund_failed", "failed_refund"),
         "unsupported_claim": ("unsupported_claim",),
     }
@@ -120,9 +121,15 @@ def _refund_amount(
     action: str,
     payments: list[dict[str, Any]],
     item_total: Decimal,
+    items: list[dict[str, Any]],
+    refunds: list[dict[str, Any]],
 ) -> Decimal:
     total_paid = sum((_amount(row.get("payment_value")) for row in payments), Decimal("0"))
     normalized = action.lower()
+    if issue == "refund_failed":
+        return sum((_amount(row.get("amount")) for row in refunds), Decimal("0"))
+    if issue.startswith("late_delivery"):
+        return sum((_amount(row.get("freight_value")) for row in items), Decimal("0"))
     if "full" in normalized:
         return total_paid
     if "excess" in normalized or "overcharge" in normalized or "difference" in normalized:
@@ -138,24 +145,56 @@ def _refund_amount(
             else:
                 seen.add((auth, amount))
         return duplicate_total
-    if (
-        issue in {"canceled_order_paid", "unavailable_order_paid"}
-        and action.lower() == "refund_full"
-    ):
-        return total_paid
     return Decimal("0.00")
 
 
-def _responsible(issue: str) -> tuple[str, str | None]:
+def _responsible(
+    issue: str,
+    items: list[dict[str, Any]] | None = None,
+    shipments: list[dict[str, Any]] | None = None,
+) -> tuple[str, str | None]:
     if issue == "late_delivery_seller":
-        return "seller", None
+        seller_id = next(
+            (str(item["seller_id"]) for item in (items or []) if item.get("seller_id")), None
+        )
+        return "seller", seller_id
     if issue == "late_delivery_logistics":
-        return "logistics_provider", None
+        carrier_id = next(
+            (str(shipment["carrier_id"]) for shipment in (shipments or [])
+             if shipment.get("carrier_id")), None
+        )
+        return "logistics_provider", carrier_id
     if issue == "refund_failed":
         return "payment_provider", None
     if issue in {"canceled_order_paid", "unavailable_order_paid", "payment_mismatch"}:
         return "platform", None
     return "unknown", None
+
+
+def _refund_entity_id(
+    issue: str,
+    policy: dict[str, Any],
+    order_id: str,
+    payments: list[dict[str, Any]],
+    refunds: list[dict[str, Any]],
+) -> str:
+    if policy.get("refund_line_entity") == "order_id" or issue.startswith("late_delivery"):
+        return order_id
+    if issue == "refund_failed" and refunds and refunds[0].get("refund_id"):
+        return str(refunds[0]["refund_id"])
+    if issue == "duplicate_charge":
+        seen: set[tuple[str, Decimal]] = set()
+        for payment in payments:
+            auth = str(payment.get("authorization_id", ""))
+            amount = _amount(payment.get("payment_value"))
+            if auth and (auth, amount) in seen and payment.get("payment_reference"):
+                return str(payment["payment_reference"])
+            seen.add((auth, amount))
+    return next(
+        (str(payment["payment_reference"]) for payment in payments
+         if payment.get("payment_reference")),
+        order_id,
+    )
 
 
 def _verification_error(output: dict[str, Any], known_refs: set[str]) -> str | None:
@@ -292,7 +331,7 @@ async def solve_case(
                 else "SOURCE_POLICY_UNAVAILABLE",
             )
             for order_id in conflicting_ids:
-                preferred = _preferred_source(source_policy or {}, "delivered_at")
+                preferred = _preferred_source(source_policy or {}, "delivery_date")
                 if preferred is None:
                     source_conflict_unresolved = True
                 else:
@@ -343,11 +382,22 @@ async def solve_case(
             (_amount(payment.get("payment_value")) for payment in all_payments), Decimal("0")
         )
 
-        if order_status in {"canceled", "cancelled"} and paid_total > 0:
+        if wants_refund:
+            statuses = {str(refund.get("status", "")).lower() for refund in refunds}
+            if statuses.intersection({"failed", "error", "rejected"}):
+                issue = "refund_failed"
+            elif statuses.intersection({"pending", "processing", "in_progress"}):
+                issue = "refund_pending"
+
+        if issue is None and order_status in {"canceled", "cancelled"} and paid_total > 0:
             issue = "canceled_order_paid"
-        elif order_status in {"unavailable", "unavailable_order"} and paid_total > 0:
+        elif (
+            issue is None
+            and order_status in {"unavailable", "unavailable_order"}
+            and paid_total > 0
+        ):
             issue = "unavailable_order_paid"
-        else:
+        elif issue is None:
             duplicate = False
             seen: set[tuple[str, Decimal]] = set()
             for payment in all_payments:
@@ -363,13 +413,6 @@ async def solve_case(
                 issue = "payment_mismatch"
             elif len(all_payments) > 1 and paid_total <= item_total + Decimal("0.01"):
                 issue = "valid_split_payment"
-
-        if issue is None and wants_refund and refunds:
-            statuses = {str(refund.get("status", "")).lower() for refund in refunds}
-            if statuses.intersection({"failed", "error", "rejected"}):
-                issue = "refund_failed"
-            elif statuses.intersection({"pending", "processing", "in_progress"}):
-                issue = "refund_pending"
 
         if issue is None and wants_shipment:
             primary_shipment = shipments[0] if shipments else {}
@@ -441,18 +484,20 @@ async def solve_case(
                 else:
                     confidence = 0.95
                     cause = _clean_code(action or issue)
-                    responsible_type, responsible_id = _responsible(issue)
+                    responsible_type, responsible_id = _responsible(
+                        issue, all_items, shipments
+                    )
                     if issue in {
                         "canceled_order_paid", "unavailable_order_paid",
                         "payment_mismatch", "duplicate_charge",
+                        "refund_failed", "late_delivery_seller", "late_delivery_logistics",
                     } and action:
-                        refund_total = _refund_amount(issue, action, all_payments, item_total)
+                        refund_total = _refund_amount(
+                            issue, action, all_payments, item_total, all_items, refunds
+                        )
                     if refund_total > 0:
-                        entity_id = (
-                            next((
-                                str(row.get("payment_reference")) for row in all_payments
-                                if row.get("payment_reference")
-                            ), primary_id)
+                        entity_id = _refund_entity_id(
+                            issue, policy_data, primary_id, all_payments, refunds
                         )
                         refund_lines = [{
                             "reason_code": _clean_code(action or issue),
@@ -463,7 +508,11 @@ async def solve_case(
                         actions = [_clean_code(action)]
                     elif issue in {"unsupported_claim", "valid_split_payment", "refund_pending"}:
                         case_status = "no_action"
-                        actions = ["NO_ACTION"]
+                        actions = [
+                            _clean_code(action)
+                            if issue == "refund_pending" and action
+                            else "NO_ACTION"
+                        ]
                     else:
                         case_status = "action_required"
                         actions = [_clean_code(action or issue)]

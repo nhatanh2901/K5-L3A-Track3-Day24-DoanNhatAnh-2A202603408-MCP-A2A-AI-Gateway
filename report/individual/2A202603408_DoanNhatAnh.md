@@ -1,7 +1,7 @@
 # Báo cáo Day 26 · Track 3 · Doan Nhat Anh · 2A202603408
 
-Fork: Chưa xác nhận URL fork nộp bài.
-Commit cuối: Sẽ cập nhật sau lần chạy cuối và đóng gói.
+Fork: https://github.com/nhatanh2901/K5-L3A-Track3-Day24-DoanNhatAnh-2A202603408-MCP-A2A-AI-Gateway
+Commit cuối: Sẽ ghi mã commit chứa code, số đo và submission ZIP.
 
 ## 0. Dự đoán (ghi trước thí nghiệm)
 
@@ -16,22 +16,33 @@ MCP requests; số thực tế có thể khác theo số tool mỗi case và fau
 
 Commit dự đoán: `198bb26` (đã commit trước mọi `day26 run`).
 
-Đối chiếu sau khi chạy: Chưa thực hiện; không thay số dự đoán bằng số đo trước khi có
-`results/runs.csv`.
+Đối chiếu theo số đo cuối trong `results/runs.csv`: `fault=0` khớp dự đoán; `fault=0.05` có 26
+retry, cao hơn dự đoán 5, nhưng vẫn không có lỗi cuối hay case fallback. Ở `fault=0.2`, có 120
+retry, cao hơn dự đoán 24; `failures=1`, còn `fallback_cases=0`. Lệch số retry là do fault injection
+ngẫu nhiên. Dự đoán 3 fallback ở `fault=0.2` không xảy ra theo metric CLI của lần chạy này.
 
 ## 1. Thí nghiệm độ bền
 
-Chưa chạy với Evidence Gateway vì bộ case và dữ liệu Olist chưa được tải. Bảng này sẽ được điền
-chỉ từ `results/runs.csv`, không dùng số dự đoán ở mục 0 thay cho số đo.
+Số liệu dưới đây lấy từ ba lần chạy cùng `workflow_sha=1333e3aafb96`. `results/runs.csv` còn giữ
+lần chạy thăm dò `fault=0` trước đó (`workflow_sha=eed76f63c6fb`, 429 requests). Lần chạy đầu cho
+thấy agent chưa định tuyến đúng lời phàn nàn về “package/promised date” và policy trả về các câu
+quy tắc dạng văn bản; mình bổ sung nhận diện, ánh xạ policy và chạy lại cả ba điều kiện để số đo
+được so sánh trên cùng phiên bản code.
 
 | `note` | `workflow_sha` | `requests` | `server_calls` | `retries` | `failures` | `fallback_cases` |
 |---|---|---:|---:|---:|---:|---:|
-| `fault=0` | Chưa chạy | — | — | — | — | — |
-| `fault=0.05` | Chưa chạy | — | — | — | — | — |
-| `fault=0.2` | Chưa chạy | — | — | — | — | — |
+| `fault=0` | `1333e3aafb96` | 478 | 478 | 0 | 0 | 0 |
+| `fault=0.05` | `1333e3aafb96` | 478 | 504 | 26 | 0 | 0 |
+| `fault=0.2` | `1333e3aafb96` | 478 | 598 | 120 | 1 | 0 |
 
-Phân tích retry và fallback sẽ được bổ sung sau khi có số đo. Số lần `server_calls` có thể cao
-hơn `requests` do retry gửi thêm lần gọi tới MCP server.
+Ở `fault=0`, không phát sinh retry (`0/478`) hay lỗi. Ở `fault=0.05`, retry xử lý được 26 lỗi
+tạm thời; `server_calls` nhiều hơn `requests` đúng 26 và `failures=0`. Ở `fault=0.2`, có 120
+retry; `server_calls` nhiều hơn `requests` đúng 120. Một lời gọi `get_order_items` của
+`L3A_MOCK_027` vẫn lỗi transient sau giới hạn thử lại. Workflow hạ case đó xuống
+`insufficient_evidence`, không đoán kết quả. Vì solver đã xử lý lỗi bên trong và không ném lỗi lên
+CLI, cột `fallback_cases` vẫn là 0; đây là số fallback do CLI ghi nhận, không phải tổng số case
+`insufficient_evidence` vốn có trong bộ dữ liệu. Trong ba mức đã đo, lỗi cuối và suy giảm nội bộ
+bắt đầu xuất hiện ở `fault=0.2`, chưa xuất hiện ở `fault=0.05`.
 
 ## 2. Naive so với resilient (`day26 simulate`)
 
@@ -57,20 +68,40 @@ naive crash sau lỗi 503 còn resilient retry có giới hạn rồi trả fall
 
 ## 3. Phân tích 3 case
 
-Chưa thể chọn case hoặc nêu `evidence_ref` trước khi chạy hệ thống với MCP. Mục này sẽ dùng case
-và ref thực tế từ `outputs/` và `traces/`.
+Các refs bên dưới lấy từ outputs/trace của lần chạy thật với MCP.
 
 ### 3.1 Case `insufficient_evidence`
 
-Chưa có output thực tế để phân tích.
+Case `L3A_MOCK_028`: khách nói thanh toán có vấn đề. `get_order` trả `found=false`
+(`ev_MOCK_XaOD1YImirKpLkqOWIlngJZCQfzA7Ly3`); `get_order_items` và `get_payments` cũng không có
+bản ghi (`ev_MOCK_dlfXP4PvxKz3w0C0l-dws-Dmso26nvAW`,
+`ev_MOCK_zOHQZJ5ZgC3_r2iOedPmW3IQpeO7SGQk`). Không có evidence xác nhận đơn hay khoản trừ tiền,
+nên kết luận là `insufficient_evidence`, confidence 0.2, hoàn 0 BRL và chuyển kiểm tra thủ công.
 
 ### 3.2 Case có `data_conflicts`
 
-Chưa có output thực tế để phân tích.
+Case `L3A_MOCK_021`: khách báo giao trễ 22 ngày. Order ghi ngày giao `2018-01-08`, còn shipment
+ghi `2018-01-09`; ngày dự kiến là `2017-12-18`. Theo policy `data_sources`, tracking của hãng vận
+chuyển được ưu tiên. Các refs gồm order `ev_MOCK_udwf42Do0FeMjmw2tgU1aHww9Zw0TO1W`, item
+`ev_MOCK_lfCguKyFCKCkQg8Uo3b9ZvvrKyUWOSIM`, shipment
+`ev_MOCK_ANmzAtEEmVa7B9lqs1pTppSR-OvMAjri`, policy nguồn
+`ev_MOCK_CeFI6zhFXLxmXsUt9TTWgKGlb8dWiqia` và policy giao trễ
+`ev_MOCK_BoTjSnll_GJT5BVspsEZ7uLa7MksWI-u`. Output ghi `data_conflicts` chọn shipment, phân loại
+`late_delivery_logistics`, bên chịu trách nhiệm `carrier_loggi`, và đề xuất hoàn phí vận chuyển
+14.10 BRL. Hãng nhận hàng ngày `2017-11-29`, sau đó ngày giao hàng thực tế muộn hơn hạn dự kiến;
+seller đã bàn giao trước `shipping_limit_date`, nên policy quy trách nhiệm cho logistics.
 
 ### 3.3 Case làm sai hoặc chưa chắc
 
-Chưa có output thực tế để phân tích.
+Case `L3A_MOCK_045` là case mình chưa hoàn toàn chắc: khách nói chưa nhận hàng, nhưng order và
+tracking ghi đã giao ngày `2018-03-16`, trước ngày dự kiến `2018-04-11`. Refs liên quan là order
+`ev_MOCK_xXc5mZazO6mlX6sqOUxuk-7jOSzYPFHU`, shipment
+`ev_MOCK_XA4I00NB-WZLEUvaySRTyhzxw61R2Rxa`, policy
+`ev_MOCK_-B4kr8nD18bI3BYXhSgMEHNzbU6LyE-7` và kết quả không có refund
+`ev_MOCK_Vo255iJ6xYPvWMeqZfFbw4yyEBlERY8A`. Workflow kết luận `unsupported_claim`, không hoàn
+tiền. Tuy vậy, timestamp `delivered` từ hệ thống không tự chứng minh đúng khách đã nhận kiện hàng;
+đây là giới hạn evidence và lý do không nên diễn giải điểm confidence 0.95 như một sự thật tuyệt
+đối.
 
 ## 4. Giới hạn
 
