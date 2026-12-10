@@ -1,8 +1,8 @@
-# Architecture Record · Day 26 · Track 3
+# Architecture Record · Day 24 · Track 3
 
 ## 1. System overview
 
-`day26 run` passes each input case to `solve_case`. The coordinator gets order and item evidence
+`day24 run` passes each input case to `solve_case`. The coordinator gets order and item evidence
 through MCP, then gives the payment agent the payment check. Shipment and refund specialists are
 assigned when the complaint mentions those topics. The coordinator uses the returned evidence to
 select a provisional issue and asks the policy agent for the applicable rule. If delivery dates
@@ -56,7 +56,7 @@ contain observable task codes and evidence references, not prompts or private re
 The gateway validates every MCP evidence envelope against the public contract. The workflow stores
 the returned `evidence_ref` with its response, emits `tool_result_consumed`, and includes unique
 references in the final output. No reference is constructed, copied from another case, or reused
-after `day26 run` calls `forget_case`. Missing entities returned with `found=false` are treated as
+after `day24 run` calls `forget_case`. Missing entities returned with `found=false` are treated as
 evidence of absence, not as successful order data.
 
 For differing order and shipment delivery dates, the workflow requests the `data_sources` policy.
@@ -74,8 +74,9 @@ identify a preferred source, the case is downgraded instead of choosing one arbi
 | Conflicting source values | No retry; request the `data_sources` policy | Select only the source named by policy; otherwise `insufficient_evidence` | `RESOLVE_SOURCE_CONFLICT`, `SOURCE_POLICY_*` |
 | Invalid draft invariant | No | Replace with safe `insufficient_evidence` output | `verification_completed` with the failed invariant code |
 
-`day26 simulate` exercises the shared resilience layer offline. It is not evidence from the live
-mock gateway and its references must never be packaged.
+Kiểm thử offline: `day24 simulate` và `pytest` (xem `docs/resilience.md`).
+
+Retry phải có giới hạn và idempotent. Không chuyển missing evidence thành dữ liệu phỏng đoán.
 
 ## 6. Verification invariants
 
@@ -92,6 +93,6 @@ The workflow uses Python 3.11 or newer and the dependencies declared in `pyproje
 rules-only and does not require an LLM provider or an external LLM API key. The CLI processes
 cases in case-set order; specialist calls within a case are sequential. The MCP retry policy
 defaults to 3 attempts, 0.5-second initial backoff with jitter, an 8-second maximum delay and a
-60-second call timeout. Every experiment is recorded by `day26 run --note ...` with its workflow
+60-second call timeout. Every experiment is recorded by `day24 run --note ...` with its workflow
 hash and gateway counters. `.env`, including the student-specific MCP key, is local and must not
 be committed.
