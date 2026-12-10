@@ -14,7 +14,7 @@ MCP requests; số thực tế có thể khác theo số tool mỗi case và fau
 | `fault=0.05` | 21 | 0 | Retry kỳ vọng xấp xỉ `400 × (0.05 + 0.05²)`; lỗi cả ba lần có xác suất `0.05³`. |
 | `fault=0.2` | 96 | 3 | Retry kỳ vọng xấp xỉ `400 × (0.2 + 0.2²)`; lỗi cả ba lần có xác suất `0.2³`. |
 
-Commit dự đoán: Sẽ ghi mã commit tại đây trước thí nghiệm đầu tiên.
+Commit dự đoán: `198bb26` (đã commit trước mọi `day26 run`).
 
 Đối chiếu sau khi chạy: Chưa thực hiện; không thay số dự đoán bằng số đo trước khi có
 `results/runs.csv`.
