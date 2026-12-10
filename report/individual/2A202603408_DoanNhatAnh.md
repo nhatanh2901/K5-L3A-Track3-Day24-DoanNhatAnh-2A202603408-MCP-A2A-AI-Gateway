@@ -1,7 +1,7 @@
 # Báo cáo Day 26 · Track 3 · Doan Nhat Anh · 2A202603408
 
 Fork: https://github.com/nhatanh2901/K5-L3A-Track3-Day24-DoanNhatAnh-2A202603408-MCP-A2A-AI-Gateway
-Commit cuối: Sẽ ghi mã commit chứa code, số đo và submission ZIP.
+Commit cuối (workflow, số đo, ZIP): `e2e5b64`.
 
 ## 0. Dự đoán (ghi trước thí nghiệm)
 
