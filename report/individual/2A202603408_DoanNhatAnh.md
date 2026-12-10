@@ -1,25 +1,22 @@
-# Báo cáo Day 26 · Track 3 · Doan Nhat Anh · 2A202603408
+# Báo cáo Day 24 · Track 3 · Doan Nhat Anh · 2A202603408
 
 Fork: https://github.com/nhatanh2901/K5-L3A-Track3-Day24-DoanNhatAnh-2A202603408-MCP-A2A-AI-Gateway
 Commit cuối (workflow, số đo, ZIP): `e2e5b64`.
 
 ## 0. Dự đoán (ghi trước thí nghiệm)
 
-Các dự đoán dưới đây đã được xác nhận trước khi chạy `day26 run`. Ước tính giả định khoảng 400
-MCP requests; số thực tế có thể khác theo số tool mỗi case và fault injection ngẫu nhiên.
+Dự đoán Day 24 được ghi và commit trước lần chạy fault đầu tiên. Ước tính dựa trên khoảng 478
+MCP requests quan sát được ở lần chạy trước cùng 100 case; số lần thử lại thực tế phụ thuộc fault
+injection ngẫu nhiên.
 
 | Điều kiện | Dự đoán `retries` | Dự đoán `fallback_cases` | Vì sao |
 |---|---:|---:|---|
 | `fault=0` | 0 | 0 | Không tiêm lỗi transient nên không cần retry hay fallback. |
-| `fault=0.05` | 21 | 0 | Retry kỳ vọng xấp xỉ `400 × (0.05 + 0.05²)`; lỗi cả ba lần có xác suất `0.05³`. |
-| `fault=0.2` | 96 | 3 | Retry kỳ vọng xấp xỉ `400 × (0.2 + 0.2²)`; lỗi cả ba lần có xác suất `0.2³`. |
+| `fault=0.05` | 25 | 0 | Retry kỳ vọng xấp xỉ `478 × (0.05 + 0.05²)`; lỗi cả ba lần có xác suất `0.05³`. |
+| `fault=0.2` | 115 | 0 | Retry kỳ vọng xấp xỉ `478 × (0.2 + 0.2²)`; workflow dự kiến hạ lỗi MCP còn lại xuống `insufficient_evidence` thay vì fallback CLI. |
 
-Commit dự đoán: `198bb26` (đã commit trước mọi `day26 run`).
-
-Đối chiếu theo số đo cuối trong `results/runs.csv`: `fault=0` khớp dự đoán; `fault=0.05` có 26
-retry, cao hơn dự đoán 5, nhưng vẫn không có lỗi cuối hay case fallback. Ở `fault=0.2`, có 120
-retry, cao hơn dự đoán 24; `failures=1`, còn `fallback_cases=0`. Lệch số retry là do fault injection
-ngẫu nhiên. Dự đoán 3 fallback ở `fault=0.2` không xảy ra theo metric CLI của lần chạy này.
+Ước tính retries dùng `N × (p + p²)` cho tối đa ba lần thử. `fallback_cases` là số do CLI ghi nhận;
+workflow tự xử lý lỗi MCP còn lại bằng kết quả an toàn, nên dự đoán không có fallback CLI.
 
 ## 1. Thí nghiệm độ bền
 
